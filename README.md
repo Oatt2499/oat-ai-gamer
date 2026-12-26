@@ -9,10 +9,10 @@ The GitHub Actions workflow builds a debug APK. Open **Actions → Build Android
 - Android 8.0+ minimum (API 26).
 - Accessibility gesture control after the user enables the service.
 - User-approved MediaProjection screen capture.
-- On-device ML Kit OCR, refreshing the detected screen text periodically.
+- On-device OCR: ML Kit Latin fallback plus Tesseract Thai+English models downloaded once to private app storage (free, local processing).
 - Mission form: target name, item rarity preference, stop condition, editable command list.
 - Repeating mission loop with time limit, attack/move commands and OCR-based checks for visible inventory-full or low-health text.
-- Save mission settings locally and emergency stop.
+- User-defined item allowlist: enter one item per line as `ชื่อไอเทม | ระดับ` (for example `ดาบเพลิง | Legendary`). The app checks OCR text for the configured name before tapping the configured `ปุ่มเก็บของ` coordinate; a 10-second repeat guard reduces duplicate taps.\n- Save mission settings locally and emergency stop.
 
 ## Important limitations
 
@@ -28,9 +28,9 @@ This is not yet a complete autonomous game-playing AI. The following capabilitie
 - หลบการโจมตีหรือเอาตัวรอด — ยังไม่ได้
 
 Additional technical limitations:
-- OCR reads visible text; it does not visually identify monsters, item icons, rarity colors, health bars, loot drops, or inventory slots.
-- The selected target and rarity are stored as mission preferences but do not yet drive reliable visual targeting or item pickup.
-- Stop rules only work when the game displays readable text matching the supported patterns; image-based health-bar and inventory-icon checks are not implemented.
+- Item collection is name-text matching only. It does not recognize an item from its icon or independently verify the displayed rarity/color. The level written beside an item is a user-provided label; the app applies the selected minimum-rarity rule to that label.
+- The selected target is stored as a mission preference but does not yet drive reliable visual targeting. Item-name matching requires the item name to be visible and readable on screen, and the pickup button coordinate must be configured for the current game.
+- Thai OCR depends on downloading the Thai and English Tesseract language files on first use; if download/init fails, the app falls back to Latin-only ML Kit OCR. Text recognition can be wrong on small, stylized, animated, or low-contrast labels. Stop rules still do not inspect health-bar or inventory icons.
 - Default touch coordinates are generic and require calibration for each game layout.
 - Compatibility across manufacturers still needs real-device testing.
 
