@@ -16,3 +16,6 @@ The GitHub Actions workflow builds a debug APK. Open **Actions → Build Android
 
 ## Important limitations
 This is not yet a complete autonomous game-playing AI. OCR reads visible text; it does not yet visually identify monsters, item icons, rarity colors, health bars, loot drops, or inventory slots. The selected target and rarity are stored as mission preferences but do not yet drive reliable visual targeting or item pickup. Stop rules only work when the game displays readable text matching the supported patterns. Default touch coordinates are generic and require calibration for each game layout. Compatibility across manufacturers still needs real-device testing.
+
+
+Build pipeline note: Android SDK setup now skips the obsolete tools package and installs API 35/build-tools explicitly.
