@@ -15,6 +15,7 @@ class MainActivity : Activity() {
     private lateinit var command: EditText
     private lateinit var gameSetup: EditText
     private lateinit var target: EditText
+    private lateinit var itemRules: EditText
     private lateinit var rarity: Spinner
     private lateinit var stopRule: Spinner
     private lateinit var log: TextView
@@ -32,6 +33,11 @@ class MainActivity : Activity() {
         val access = button("1. เปิดสิทธิ์ควบคุมหน้าจอ") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
         val capture = button("2. อนุญาตอ่านภาพหน้าจอเกม") { requestCapture() }
         target = EditText(this).apply { hint = "ชื่อมอนสเตอร์ / เป้าหมาย"; setText(prefs.getString("target", "")); textSize = 15f }
+        itemRules = EditText(this).apply {
+            hint = "ระบุชื่อไอเทมและระดับ (หนึ่งรายการต่อบรรทัด) เช่น:\nดาบเพลิง | Legendary\nหินเวท | Epic\nเหรียญทอง | Rare"
+            minLines = 3; gravity = Gravity.TOP; textSize = 14f; setPadding(12, 12, 12, 12); setBackgroundColor(-1)
+            setText(prefs.getString("item_rules", ""))
+        }
         rarity = spinner(listOf("เก็บ Common ขึ้นไป", "เก็บ Rare ขึ้นไป", "เก็บ Epic ขึ้นไป", "เก็บ Legendary เท่านั้น"), prefs.getInt("rarity", 1))
         stopRule = spinner(listOf("หยุดเมื่อกระเป๋าเต็ม", "หยุดเมื่อเลือดต่ำกว่า 30%", "หยุดเมื่อครบเวลาเท่านั้น"), prefs.getInt("stop", 0))
         gameSetup = EditText(this).apply {
@@ -47,7 +53,7 @@ class MainActivity : Activity() {
         val save = button("บันทึกชุดคำสั่ง") {
             prefs.edit().putString("target", target.text.toString()).putInt("rarity", rarity.selectedItemPosition)
                 .putInt("stop", stopRule.selectedItemPosition).putString("commands", command.text.toString())
-                .putString("game_setup", gameSetup.text.toString()).apply()
+                .putString("game_setup", gameSetup.text.toString()).putString("item_rules", itemRules.text.toString()).apply()
             append("บันทึกการตั้งค่าแล้ว")
         }
         val start = button("เริ่มภารกิจ") { save.performClick(); startMission() }
@@ -55,9 +61,9 @@ class MainActivity : Activity() {
         vision = TextView(this).apply { text = "ภาพหน้าจอ: ยังไม่ได้เริ่มอ่าน"; textSize = 12f; setPadding(0, 10, 0, 10); setTextColor(0xFF355344.toInt()) }
         val inspect = button("ดูข้อความที่อ่านได้จากหน้าจอ") { vision.text = "OCR ล่าสุด:\n" + ScreenCaptureService.latestText.take(1600) }
         log = TextView(this).apply { text = "สถานะภารกิจจะแสดงที่นี่"; textSize = 12f; setPadding(0, 10, 0, 10) }
-        listOf(title, status, access, capture, label("เป้าหมาย"), target, label("ระดับไอเทม"), rarity,
+        listOf(title, status, access, capture, label("เป้าหมาย"), target, label("รายชื่อไอเทมที่อนุญาตให้เก็บ (อ่านชื่อจากหน้าจอก่อน)"), itemRules, label("ระดับขั้นต่ำที่ต้องการ"), rarity,
             label("เงื่อนไขหยุด"), stopRule, label("ตั้งค่าเกมด้วยภาษาไทย (ปุ่มและสีไอเทม)"), gameSetup, label("ชุดคำสั่ง"), command, save, start, stop, inspect, vision, log).forEach { v ->
-            root.addView(v, LinearLayout.LayoutParams(-1, if (v === command || v === gameSetup) 150 else -2).apply { bottomMargin = 6 })
+            root.addView(v, LinearLayout.LayoutParams(-1, if (v === command || v === gameSetup || v === itemRules) 150 else -2).apply { bottomMargin = 6 })
         }
         setContentView(ScrollView(this).apply { addView(root) })
         refreshStatus()
@@ -102,6 +108,8 @@ class MainActivity : Activity() {
         val lines = command.text.toString().lines().map { it.trim() }.filter { it.isNotEmpty() }
         val selectedTarget = target.text.toString().trim()
         val selectedRarity = rarity.selectedItem.toString()
+        val selectedRarityIndex = rarity.selectedItemPosition
+        val selectedRules = itemRules.text.toString()
         val selectedStop = stopRule.selectedItemPosition
         thread(name = "OatMission") {
             append("เริ่มภารกิจ | เป้าหมาย: ${selectedTarget.ifBlank { "ไม่ได้ระบุ" }} | ${selectedRarity}")
@@ -110,9 +118,11 @@ class MainActivity : Activity() {
                 val minutes = farmLine?.let { Regex("\\d+").find(it)?.value?.toIntOrNull() } ?: 1
                 val deadline = System.currentTimeMillis() + minutes.coerceIn(1, 240) * 60_000L
                 var cycle = 0
+                val lastPickupAt = HashMap<String, Long>()
                 while (!stopRequested && System.currentTimeMillis() < deadline) {
                     cycle++
                     val screenText = ScreenCaptureService.latestText
+                    collectNamedItems(screenText, selectedRules, selectedRarityIndex, lastPickupAt)
                     if (shouldStop(screenText, selectedStop)) { append("ตรวจพบเงื่อนไขหยุดจากข้อความหน้าจอ"); break }
                     if (selectedTarget.isNotBlank() && !screenText.contains(selectedTarget, true))
                         append("ยังไม่พบข้อความชื่อเป้าหมายใน OCR — ทำการตรวจต่อ")
@@ -131,6 +141,29 @@ class MainActivity : Activity() {
                 append(if (stopRequested) "ภารกิจหยุดแล้ว" else "ภารกิจจบ/ถึงเงื่อนไขเวลา")
             } catch (e: Exception) { append("ภารกิจผิดพลาด: ${e.message}") }
             finally { running.set(false) }
+        }
+    }
+
+    private fun collectNamedItems(text: String, rulesText: String, minimumRarity: Int, lastPickupAt: HashMap<String, Long>) {
+        if (text.isBlank() || rulesText.isBlank() || stopRequested) return
+        val ranks = mapOf("common" to 0, "rare" to 1, "epic" to 2, "legendary" to 3,
+            "คอมมอน" to 0, "แรร์" to 1, "อีพิค" to 2, "เลเจนดารี" to 3)
+        val minimum = minimumRarity.coerceIn(0, 3)
+        val now = System.currentTimeMillis()
+        val normalizedScreen = text.lowercase().replace(Regex("\\s+"), "")
+        for (line in rulesText.lines()) {
+            val parts = line.split("|", limit = 2)
+            val name = parts.firstOrNull()?.trim().orEmpty()
+            if (name.isBlank()) continue
+            val level = parts.getOrNull(1)?.trim()?.lowercase()?.let { ranks[it] } ?: 0
+            if (level < minimum) continue
+            val normalizedName = name.lowercase().replace(Regex("\\s+"), "")
+            if (normalizedName.length < 2 || !normalizedScreen.contains(normalizedName)) continue
+            if (now - (lastPickupAt[name] ?: 0L) < 10000L) continue
+            lastPickupAt[name] = now
+            val p = configuredPoint("เก็บของ", 0.80f, 0.70f)
+            append("OCR พบชื่อไอเทม '$name' (ระดับที่กำหนด: \${parts.getOrNull(1)?.trim() ?: "ไม่ระบุ"}) — กดปุ่มเก็บของ")
+            requireGesture(GameAccessibilityService.tap(p.first, p.second))
         }
     }
 
