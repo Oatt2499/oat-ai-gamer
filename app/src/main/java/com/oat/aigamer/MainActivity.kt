@@ -13,6 +13,7 @@ import kotlin.concurrent.thread
 class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var command: EditText
+    private lateinit var gameSetup: EditText
     private lateinit var target: EditText
     private lateinit var rarity: Spinner
     private lateinit var stopRule: Spinner
@@ -33,6 +34,11 @@ class MainActivity : Activity() {
         target = EditText(this).apply { hint = "ชื่อมอนสเตอร์ / เป้าหมาย"; setText(prefs.getString("target", "")); textSize = 15f }
         rarity = spinner(listOf("เก็บ Common ขึ้นไป", "เก็บ Rare ขึ้นไป", "เก็บ Epic ขึ้นไป", "เก็บ Legendary เท่านั้น"), prefs.getInt("rarity", 1))
         stopRule = spinner(listOf("หยุดเมื่อกระเป๋าเต็ม", "หยุดเมื่อเลือดต่ำกว่า 30%", "หยุดเมื่อครบเวลาเท่านั้น"), prefs.getInt("stop", 0))
+        gameSetup = EditText(this).apply {
+            hint = "ตั้งค่าเกมด้วยภาษาไทย เช่น:\nปุ่มโจมตี x=88% y=82%\nปุ่มกระโดด x=91% y=60%\nปุ่มเก็บของ x=80% y=70%\nCommon สีขาว, Rare สีฟ้า, Epic สีม่วง, Legendary สีทอง"
+            minLines = 4; gravity = Gravity.TOP; textSize = 14f; setPadding(12, 12, 12, 12); setBackgroundColor(-1)
+            setText(prefs.getString("game_setup", ""))
+        }
         command = EditText(this).apply {
             hint = "ตัวอย่าง:\nฟาร์ม 30 นาที\nเดินหน้า 3 วิ\nโจมตี 10 ครั้ง\nรอ 2 วิ"
             minLines = 4; gravity = Gravity.TOP; textSize = 15f; setPadding(12, 12, 12, 12); setBackgroundColor(-1)
@@ -40,7 +46,8 @@ class MainActivity : Activity() {
         }
         val save = button("บันทึกชุดคำสั่ง") {
             prefs.edit().putString("target", target.text.toString()).putInt("rarity", rarity.selectedItemPosition)
-                .putInt("stop", stopRule.selectedItemPosition).putString("commands", command.text.toString()).apply()
+                .putInt("stop", stopRule.selectedItemPosition).putString("commands", command.text.toString())
+                .putString("game_setup", gameSetup.text.toString()).apply()
             append("บันทึกการตั้งค่าแล้ว")
         }
         val start = button("เริ่มภารกิจ") { save.performClick(); startMission() }
@@ -50,7 +57,7 @@ class MainActivity : Activity() {
         log = TextView(this).apply { text = "สถานะภารกิจจะแสดงที่นี่"; textSize = 12f; setPadding(0, 10, 0, 10) }
         listOf(title, status, access, capture, label("เป้าหมาย"), target, label("ระดับไอเทม"), rarity,
             label("เงื่อนไขหยุด"), stopRule, label("ชุดคำสั่ง"), command, save, start, stop, inspect, vision, log).forEach { v ->
-            root.addView(v, LinearLayout.LayoutParams(-1, if (v === command) 135 else -2).apply { bottomMargin = 6 })
+            root.addView(v, LinearLayout.LayoutParams(-1, if (v === command || v === gameSetup) 150 else -2).apply { bottomMargin = 6 })
         }
         setContentView(ScrollView(this).apply { addView(root) })
         refreshStatus()
@@ -154,11 +161,13 @@ class MainActivity : Activity() {
             s.startsWith("ถอยหลัง") || s.startsWith("back") -> moveStick(nums.firstOrNull() ?: 2f, false)
             s.startsWith("โจมตี") || s.startsWith("attack") -> {
                 val n = (nums.firstOrNull() ?: 1f).toInt().coerceIn(1, 200)
-                repeat(n) { if (!stopRequested) { requireGesture(GameAccessibilityService.tap(0.88f * resources.displayMetrics.widthPixels, 0.82f * resources.displayMetrics.heightPixels)); wait(180) } }
+                repeat(n) { if (!stopRequested) { val p = configuredPoint("โจมตี", 0.88f, 0.82f)
+                    requireGesture(GameAccessibilityService.tap(p.first, p.second)); wait(180) } }
             }
             s.startsWith("กระโดด") || s.startsWith("jump") -> {
                 val n = (nums.firstOrNull() ?: 1f).toInt().coerceIn(1, 100)
-                repeat(n) { if (!stopRequested) { requireGesture(GameAccessibilityService.tap(0.91f * resources.displayMetrics.widthPixels, 0.60f * resources.displayMetrics.heightPixels)); wait(250) } }
+                repeat(n) { if (!stopRequested) { val p = configuredPoint("กระโดด", 0.91f, 0.60f)
+                    requireGesture(GameAccessibilityService.tap(p.first, p.second)); wait(250) } }
             }
             else -> throw IllegalArgumentException("ไม่รู้จักคำสั่ง: $raw")
         }
@@ -175,5 +184,15 @@ class MainActivity : Activity() {
             Thread.sleep(part); left -= part
         }
     }
+    // Parses user-entered Thai button positions. This is explicit setup, not automatic visual AI.
+    private fun configuredPoint(buttonName: String, defaultX: Float, defaultY: Float): Pair<Float, Float> {
+        val text = if (::gameSetup.isInitialized) gameSetup.text.toString() else ""
+        val pattern = Regex("""ปุ่ม\\s*${Regex.escape(buttonName)}[^\\n]*?x\\s*=\\s*(\\d+(?:\\.\\d+)?)\\s*%?[^\\n]*?y\\s*=\\s*(\\d+(?:\\.\\d+)?)\\s*%?""", RegexOption.IGNORE_CASE)
+        val match = pattern.find(text)
+        val x = (match?.groupValues?.getOrNull(1)?.toFloatOrNull()?.div(100f) ?: defaultX).coerceIn(0f, 1f)
+        val y = (match?.groupValues?.getOrNull(2)?.toFloatOrNull()?.div(100f) ?: defaultY).coerceIn(0f, 1f)
+        return Pair(x * resources.displayMetrics.widthPixels, y * resources.displayMetrics.heightPixels)
+    }
+
     private fun requireGesture(ok: Boolean) { if (!ok) throw IllegalStateException("ส่ง gesture ไม่สำเร็จ — ตรวจ Accessibility") }
 }
