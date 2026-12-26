@@ -1,20 +1,18 @@
 # OAT AI GAMER
 
-Android prototype for text-driven touch automation.
+Android touch automation prototype with on-device screen text recognition.
 
 ## Build
-Push to `main` or run **Actions → Build Android APK → Run workflow**. The workflow builds a debug APK and stores it as the `oat-ai-gamer-debug-apk` artifact.
+The GitHub Actions workflow builds a debug APK. Open **Actions → Build Android APK → Run workflow** to start a build manually if a push does not start it. Download the `oat-ai-gamer-debug-apk` artifact after a successful run.
 
-## Current prototype
+## Included in prototype 0.2
 - Android 8.0+ minimum (API 26).
-- Accessibility gesture control after the user explicitly enables the service.
-- Text command runner: forward/back, attack, jump, tap, swipe, wait, and stop.
-- Sequential command list with progress reporting.
+- Accessibility gesture control after the user enables the service.
+- User-approved MediaProjection screen capture.
+- On-device ML Kit OCR, refreshing the detected screen text periodically.
+- Mission form: target name, item rarity preference, stop condition, editable command list.
+- Repeating mission loop with time limit, attack/move commands and OCR-based checks for visible inventory-full or low-health text.
+- Save mission settings locally and emergency stop.
 
-## Not implemented yet
-- Visual recognition / OCR / AI vision.
-- Game-specific farming logic, loot classification, health or inventory detection.
-- Persistent background execution and joystick calibration.
-- Tested compatibility across multiple manufacturers and Android versions.
-
-This is an early functional prototype, not an autonomous game-playing AI. Gesture coordinates and on-screen button locations are generic defaults and need calibration for each game/layout. Use only where automation is permitted by the game and platform.
+## Important limitations
+This is not yet a complete autonomous game-playing AI. OCR reads visible text; it does not yet visually identify monsters, item icons, rarity colors, health bars, loot drops, or inventory slots. The selected target and rarity are stored as mission preferences but do not yet drive reliable visual targeting or item pickup. Stop rules only work when the game displays readable text matching the supported patterns. Default touch coordinates are generic and require calibration for each game layout. Compatibility across manufacturers still needs real-device testing.
