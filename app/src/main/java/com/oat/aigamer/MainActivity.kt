@@ -162,7 +162,7 @@ class MainActivity : Activity() {
             if (now - (lastPickupAt[name] ?: 0L) < 10000L) continue
             lastPickupAt[name] = now
             val p = configuredPoint("เก็บของ", 0.80f, 0.70f)
-            append("OCR พบชื่อไอเทม '$name' (ระดับที่กำหนด: \${parts.getOrNull(1)?.trim() ?: "ไม่ระบุ"}) — กดปุ่มเก็บของ")
+            append("OCR พบชื่อไอเทม $name — พบข้อความระดับ " + (parts.getOrNull(1)?.trim() ?: "ไม่ระบุ") + "; กำลังกดปุ่มเก็บของ")
             requireGesture(GameAccessibilityService.tap(p.first, p.second))
         }
     }
