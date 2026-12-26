@@ -56,7 +56,7 @@ class MainActivity : Activity() {
         val inspect = button("ดูข้อความที่อ่านได้จากหน้าจอ") { vision.text = "OCR ล่าสุด:\n" + ScreenCaptureService.latestText.take(1600) }
         log = TextView(this).apply { text = "สถานะภารกิจจะแสดงที่นี่"; textSize = 12f; setPadding(0, 10, 0, 10) }
         listOf(title, status, access, capture, label("เป้าหมาย"), target, label("ระดับไอเทม"), rarity,
-            label("เงื่อนไขหยุด"), stopRule, label("ชุดคำสั่ง"), command, save, start, stop, inspect, vision, log).forEach { v ->
+            label("เงื่อนไขหยุด"), stopRule, label("ตั้งค่าเกมด้วยภาษาไทย (ปุ่มและสีไอเทม)"), gameSetup, label("ชุดคำสั่ง"), command, save, start, stop, inspect, vision, log).forEach { v ->
             root.addView(v, LinearLayout.LayoutParams(-1, if (v === command || v === gameSetup) 150 else -2).apply { bottomMargin = 6 })
         }
         setContentView(ScrollView(this).apply { addView(root) })
@@ -187,7 +187,7 @@ class MainActivity : Activity() {
     // Parses user-entered Thai button positions. This is explicit setup, not automatic visual AI.
     private fun configuredPoint(buttonName: String, defaultX: Float, defaultY: Float): Pair<Float, Float> {
         val text = if (::gameSetup.isInitialized) gameSetup.text.toString() else ""
-        val pattern = Regex("""ปุ่ม\\s*${Regex.escape(buttonName)}[^\\n]*?x\\s*=\\s*(\\d+(?:\\.\\d+)?)\\s*%?[^\\n]*?y\\s*=\\s*(\\d+(?:\\.\\d+)?)\\s*%?""", RegexOption.IGNORE_CASE)
+        val pattern = Regex("""ปุ่ม\s*${Regex.escape(buttonName)}[^\n]*?x\s*=\s*(\d+(?:\.\d+)?)\s*%?[^\n]*?y\s*=\s*(\d+(?:\.\d+)?)\s*%?""", RegexOption.IGNORE_CASE)
         val match = pattern.find(text)
         val x = (match?.groupValues?.getOrNull(1)?.toFloatOrNull()?.div(100f) ?: defaultX).coerceIn(0f, 1f)
         val y = (match?.groupValues?.getOrNull(2)?.toFloatOrNull()?.div(100f) ?: defaultY).coerceIn(0f, 1f)
