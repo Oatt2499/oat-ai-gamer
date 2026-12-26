@@ -153,7 +153,7 @@ class ScreenCaptureService : Service() {
             if (localThaiApi != null) {
                 try {
                     localThaiApi.setImage(cropped)
-                    val text = localThaiApi.utF8Text
+                    val text = localThaiApi.getUTF8Text()
                     if (text.isNotBlank()) latestText = text.take(6000)
                 } catch (e: Exception) {
                     latestText = "THAI_OCR_ERROR: ${e.message}"
