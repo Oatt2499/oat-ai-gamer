@@ -147,7 +147,7 @@ class MainActivity : Activity() {
     private fun collectNamedItems(text: String, rulesText: String, minimumRarity: Int, lastPickupAt: HashMap<String, Long>) {
         if (text.isBlank() || rulesText.isBlank() || stopRequested) return
         val ranks = mapOf("common" to 0, "rare" to 1, "epic" to 2, "legendary" to 3,
-            "คอมมอน" to 0, "แรร์" to 1, "อีพิค" to 2, "เลเจนดารี" to 3)
+            "คอมมอน" to 0, "ทั่วไป" to 0, "แรร์" to 1, "หายาก" to 1, "อีพิค" to 2, "ยอดเยี่ยม" to 2, "เลเจนดารี" to 3, "ตำนาน" to 3)
         val minimum = minimumRarity.coerceIn(0, 3)
         val now = System.currentTimeMillis()
         val normalizedScreen = text.lowercase().replace(Regex("\\s+"), "")
