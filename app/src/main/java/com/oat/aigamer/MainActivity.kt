@@ -2,6 +2,7 @@ package com.oat.aigamer
 
 import android.app.Activity
 import android.content.Intent
+import android.media.projection.MediaProjectionManager
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
@@ -12,93 +13,167 @@ import kotlin.concurrent.thread
 class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var command: EditText
+    private lateinit var target: EditText
+    private lateinit var rarity: Spinner
+    private lateinit var stopRule: Spinner
     private lateinit var log: TextView
+    private lateinit var vision: TextView
     private val running = AtomicBoolean(false)
     @Volatile private var stopRequested = false
+    private val captureRequest = 801
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(22, 28, 22, 20)
-            setBackgroundColor(0xFFF3F8F4.toInt())
-        }
-        val title = TextView(this).apply { text = "OAT AI GAMER"; textSize = 26f; setTextColor(0xFF176B45.toInt()); gravity = Gravity.CENTER }
-        status = TextView(this).apply { text = "สถานะ: ยังไม่เชื่อมต่อ Accessibility"; textSize = 14f; setPadding(0, 14, 0, 14) }
-        val enable = button("เปิดสิทธิ์ควบคุมหน้าจอ") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+        val prefs = getSharedPreferences("oat_prefs", MODE_PRIVATE)
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(18, 22, 18, 18); setBackgroundColor(0xFFF1F7F2.toInt()) }
+        val title = TextView(this).apply { text = "OAT AI GAMER"; textSize = 25f; gravity = Gravity.CENTER; setTextColor(0xFF176B45.toInt()) }
+        status = TextView(this).apply { textSize = 14f; setPadding(0, 10, 0, 10) }
+        val access = button("1. เปิดสิทธิ์ควบคุมหน้าจอ") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+        val capture = button("2. อนุญาตอ่านภาพหน้าจอเกม") { requestCapture() }
+        target = EditText(this).apply { hint = "ชื่อมอนสเตอร์ / เป้าหมาย"; setText(prefs.getString("target", "")); textSize = 15f }
+        rarity = spinner(listOf("เก็บ Common ขึ้นไป", "เก็บ Rare ขึ้นไป", "เก็บ Epic ขึ้นไป", "เก็บ Legendary เท่านั้น"), prefs.getInt("rarity", 1))
+        stopRule = spinner(listOf("หยุดเมื่อกระเป๋าเต็ม", "หยุดเมื่อเลือดต่ำกว่า 30%", "หยุดเมื่อครบเวลาเท่านั้น"), prefs.getInt("stop", 0))
         command = EditText(this).apply {
-            hint = "ตัวอย่าง: เดินหน้า 3 วิ\nโจมตี 10 ครั้ง\nรอ 2 วิ\nแตะ 500 800"
-            minLines = 3; gravity = Gravity.TOP; textSize = 16f
-            setPadding(14, 12, 14, 12); setBackgroundColor(0xFFFFFFFF.toInt())
+            hint = "ตัวอย่าง:\nฟาร์ม 30 นาที\nเดินหน้า 3 วิ\nโจมตี 10 ครั้ง\nรอ 2 วิ"
+            minLines = 4; gravity = Gravity.TOP; textSize = 15f; setPadding(12, 12, 12, 12); setBackgroundColor(-1)
+            setText(prefs.getString("commands", "ฟาร์ม 10 นาที"))
         }
-        val run = button("เริ่มทำคำสั่ง") { startCommands() }
-        val stop = button("หยุดทันที") { stopRequested = true; running.set(false); append("สั่งหยุดแล้ว") }
-        val help = TextView(this).apply {
-            text = "คำสั่งที่รองรับในรุ่นทดสอบ:\n• เดินหน้า N วิ / ถอยหลัง N วิ\n• โจมตี N ครั้ง / กระโดด N ครั้ง\n• แตะ X Y\n• ลาก X1 Y1 X2 Y2\n• รอ N วิ\n\nต้องเปิด Accessibility ก่อน และใช้พิกัดตามขนาดหน้าจอจริง"
-            textSize = 13f; setPadding(0, 12, 0, 12); setTextColor(0xFF33443A.toInt())
+        val save = button("บันทึกชุดคำสั่ง") {
+            prefs.edit().putString("target", target.text.toString()).putInt("rarity", rarity.selectedItemPosition)
+                .putInt("stop", stopRule.selectedItemPosition).putString("commands", command.text.toString()).apply()
+            append("บันทึกการตั้งค่าแล้ว")
         }
-        log = TextView(this).apply { text = "บันทึกการทำงานจะแสดงที่นี่"; textSize = 13f; setPadding(0, 10, 0, 10) }
-        listOf(title, status, enable, command, run, stop, help, log).forEach { v ->
-            root.addView(v, LinearLayout.LayoutParams(-1, if (v === command) 150 else -2).apply { bottomMargin = 9 })
+        val start = button("เริ่มภารกิจ") { save.performClick(); startMission() }
+        val stop = button("หยุดฉุกเฉิน") { stopRequested = true; append("ส่งคำสั่งหยุดแล้ว") }
+        vision = TextView(this).apply { text = "ภาพหน้าจอ: ยังไม่ได้เริ่มอ่าน"; textSize = 12f; setPadding(0, 10, 0, 10); setTextColor(0xFF355344.toInt()) }
+        val inspect = button("ดูข้อความที่อ่านได้จากหน้าจอ") { vision.text = "OCR ล่าสุด:\n" + ScreenCaptureService.latestText.take(1600) }
+        log = TextView(this).apply { text = "สถานะภารกิจจะแสดงที่นี่"; textSize = 12f; setPadding(0, 10, 0, 10) }
+        listOf(title, status, access, capture, label("เป้าหมาย"), target, label("ระดับไอเทม"), rarity,
+            label("เงื่อนไขหยุด"), stopRule, label("ชุดคำสั่ง"), command, save, start, stop, inspect, vision, log).forEach { v ->
+            root.addView(v, LinearLayout.LayoutParams(-1, if (v === command) 135 else -2).apply { bottomMargin = 6 })
         }
         setContentView(ScrollView(this).apply { addView(root) })
+        refreshStatus()
     }
-    override fun onResume() {
-        super.onResume()
-        status.text = if (GameAccessibilityService.active != null) "สถานะ: พร้อมควบคุมหน้าจอ" else "สถานะ: กรุณาเปิด Accessibility"
+
+    override fun onResume() { super.onResume(); if (::status.isInitialized) refreshStatus() }
+    @Deprecated("Activity result API retained for Android 8+ compatibility")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == captureRequest && resultCode == RESULT_OK && data != null) {
+            val i = Intent(this, ScreenCaptureService::class.java).apply {
+                action = ScreenCaptureService.ACTION_START
+                putExtra(ScreenCaptureService.EXTRA_RESULT_CODE, resultCode)
+                putExtra(ScreenCaptureService.EXTRA_RESULT_DATA, data)
+            }
+            if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i)
+            append("เริ่มอ่านภาพหน้าจอแล้ว")
+        } else if (requestCode == captureRequest) append("ยกเลิกการอนุญาตอ่านหน้าจอ")
     }
-    private fun button(label: String, action: () -> Unit) = Button(this).apply { text = label; setOnClickListener { action() } }
+    private fun requestCapture() {
+        val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        @Suppress("DEPRECATION")
+        startActivityForResult(manager.createScreenCaptureIntent(), captureRequest)
+    }
+    private fun refreshStatus() {
+        status.text = "Accessibility: " + (if (GameAccessibilityService.active != null) "พร้อม" else "ยังไม่เปิด") +
+            " | Screen OCR: " + (if (ScreenCaptureService.isCapturing) "กำลังอ่าน" else "ยังไม่เริ่ม")
+    }
+    private fun button(text: String, action: () -> Unit) = Button(this).apply { this.text = text; setOnClickListener { action() } }
+    private fun label(text: String) = TextView(this).apply { this.text = text; textSize = 13f; setTextColor(0xFF176B45.toInt()) }
+    private fun spinner(items: List<String>, selected: Int) = Spinner(this).apply {
+        adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, items)
+        setSelection(selected.coerceIn(items.indices))
+    }
     private fun append(s: String) { runOnUiThread { log.text = (log.text.toString() + "\n" + s).takeLast(3500) } }
-    private fun startCommands() {
-        if (GameAccessibilityService.active == null) { append("ยังไม่ได้เปิด Accessibility"); return }
+
+    private fun startMission() {
+        if (GameAccessibilityService.active == null) { append("กรุณาเปิด Accessibility ก่อน"); return }
+        if (!ScreenCaptureService.isCapturing) { append("กรุณาอนุญาตอ่านภาพหน้าจอก่อน เพื่อให้ระบบตรวจเงื่อนไขได้"); return }
         if (!running.compareAndSet(false, true)) return
         stopRequested = false
         val lines = command.text.toString().lines().map { it.trim() }.filter { it.isNotEmpty() }
-        thread(name = "OatCommandRunner") {
-            append("เริ่มภารกิจ (${lines.size} คำสั่ง)")
+        val selectedTarget = target.text.toString().trim()
+        val selectedRarity = rarity.selectedItem.toString()
+        val selectedStop = stopRule.selectedItemPosition
+        thread(name = "OatMission") {
+            append("เริ่มภารกิจ | เป้าหมาย: ${selectedTarget.ifBlank { "ไม่ได้ระบุ" }} | ${selectedRarity}")
             try {
-                for (line in lines) { if (stopRequested) break; execute(line) }
-                append(if (stopRequested) "ภารกิจหยุดแล้ว" else "จบชุดคำสั่ง")
-            } catch (e: Exception) { append("คำสั่งผิดพลาด: ${e.message}") }
+                val farmLine = lines.firstOrNull { it.startsWith("ฟาร์ม") || it.startsWith("farm", true) }
+                val minutes = farmLine?.let { Regex("\\d+").find(it)?.value?.toIntOrNull() } ?: 1
+                val deadline = System.currentTimeMillis() + minutes.coerceIn(1, 240) * 60_000L
+                var cycle = 0
+                while (!stopRequested && System.currentTimeMillis() < deadline) {
+                    cycle++
+                    val screenText = ScreenCaptureService.latestText
+                    if (shouldStop(screenText, selectedStop)) { append("ตรวจพบเงื่อนไขหยุดจากข้อความหน้าจอ"); break }
+                    if (selectedTarget.isNotBlank() && !screenText.contains(selectedTarget, true))
+                        append("ยังไม่พบข้อความชื่อเป้าหมายใน OCR — ทำการตรวจต่อ")
+                    for (line in lines.filterNot { it.startsWith("ฟาร์ม") || it.startsWith("farm", true) }) {
+                        if (stopRequested) break
+                        execute(line)
+                    }
+                    if (lines.none { it.startsWith("โจมตี") || it.startsWith("attack", true) }) execute("โจมตี 8 ครั้ง")
+                    append("ตรวจสถานะรอบ ${cycle}")
+                    var waited = 0
+                    while (waited < 5000 && !stopRequested) {
+                        Thread.sleep(250); waited += 250
+                        if (shouldStop(ScreenCaptureService.latestText, selectedStop)) { stopRequested = true; break }
+                    }
+                }
+                append(if (stopRequested) "ภารกิจหยุดแล้ว" else "ภารกิจจบ/ถึงเงื่อนไขเวลา")
+            } catch (e: Exception) { append("ภารกิจผิดพลาด: ${e.message}") }
             finally { running.set(false) }
         }
     }
+
+    private fun shouldStop(text: String, rule: Int): Boolean {
+        if (rule == 0) return Regex("กระเป๋า\\s*(เต็ม|full)|inventory\\s*full|bag\\s*full", RegexOption.IGNORE_CASE).containsMatchIn(text)
+        if (rule == 1) {
+            val match = Regex("(?:hp|health|เลือด)\\D{0,12}(\\d{1,3})\\s*%", RegexOption.IGNORE_CASE).find(text)
+            return match?.groupValues?.get(1)?.toIntOrNull()?.let { it < 30 } ?: false
+        }
+        return false
+    }
+
     private fun execute(raw: String) {
         val s = raw.lowercase()
         val nums = Regex("-?\\d+(?:\\.\\d+)?").findAll(s).map { it.value.toFloat() }.toList()
         fun wait(ms: Long) { var left = ms; while (left > 0 && !stopRequested) { val part = minOf(left, 100); Thread.sleep(part); left -= part } }
         when {
-            s.startsWith("รอ") || s.startsWith("wait") -> { val sec = nums.firstOrNull() ?: 1f; wait((sec * 1000).toLong()); append("รอ ${sec}s") }
+            s.startsWith("รอ") || s.startsWith("wait") -> { val sec = nums.firstOrNull() ?: 1f; wait((sec * 1000).toLong()) }
             s.startsWith("แตะ") || s.startsWith("tap") -> {
-                if (nums.size < 2) throw IllegalArgumentException("แตะต้องมี X Y")
-                requireGesture(GameAccessibilityService.tap(nums[0], nums[1])); append("แตะ ${nums[0]}, ${nums[1]}")
+                require(nums.size >= 2) { "แตะต้องมี X Y" }
+                requireGesture(GameAccessibilityService.tap(nums[0], nums[1]))
             }
             s.startsWith("ลาก") || s.startsWith("swipe") -> {
-                if (nums.size < 4) throw IllegalArgumentException("ลากต้องมี X1 Y1 X2 Y2")
-                requireGesture(GameAccessibilityService.swipe(nums[0], nums[1], nums[2], nums[3], 350)); append("ลากหน้าจอ")
+                require(nums.size >= 4) { "ลากต้องมี X1 Y1 X2 Y2" }
+                requireGesture(GameAccessibilityService.swipe(nums[0], nums[1], nums[2], nums[3], 350))
             }
-            s.startsWith("เดินหน้า") || s.startsWith("forward") -> repeatAction(nums.firstOrNull() ?: 2f, "เดินหน้า")
-            s.startsWith("ถอยหลัง") || s.startsWith("back") -> repeatAction(nums.firstOrNull() ?: 2f, "ถอยหลัง")
+            s.startsWith("เดินหน้า") || s.startsWith("forward") -> moveStick(nums.firstOrNull() ?: 2f, true)
+            s.startsWith("ถอยหลัง") || s.startsWith("back") -> moveStick(nums.firstOrNull() ?: 2f, false)
             s.startsWith("โจมตี") || s.startsWith("attack") -> {
                 val n = (nums.firstOrNull() ?: 1f).toInt().coerceIn(1, 200)
                 repeat(n) { if (!stopRequested) { requireGesture(GameAccessibilityService.tap(0.88f * resources.displayMetrics.widthPixels, 0.82f * resources.displayMetrics.heightPixels)); wait(180) } }
-                append("โจมตีครบ/หยุดที่ ${n} ครั้ง")
             }
             s.startsWith("กระโดด") || s.startsWith("jump") -> {
                 val n = (nums.firstOrNull() ?: 1f).toInt().coerceIn(1, 100)
                 repeat(n) { if (!stopRequested) { requireGesture(GameAccessibilityService.tap(0.91f * resources.displayMetrics.widthPixels, 0.60f * resources.displayMetrics.heightPixels)); wait(250) } }
-                append("กระโดด ${n} ครั้ง")
             }
             else -> throw IllegalArgumentException("ไม่รู้จักคำสั่ง: $raw")
         }
     }
-    private fun repeatAction(seconds: Float, label: String) {
+    private fun moveStick(seconds: Float, forward: Boolean) {
         val duration = (seconds.coerceIn(0.1f, 120f) * 1000).toLong()
         val x = resources.displayMetrics.widthPixels * 0.18f
         val y = resources.displayMetrics.heightPixels * 0.78f
-        val dy = if (label == "เดินหน้า") -resources.displayMetrics.heightPixels * 0.22f else resources.displayMetrics.heightPixels * 0.22f
-        requireGesture(GameAccessibilityService.swipe(x, y, x, y + dy, duration.coerceAtMost(5000)))
-        append("$label ${seconds}s (ท่าทางลาก joystick)")
-        wait((duration - 5000).coerceAtLeast(0))
+        val dy = if (forward) -resources.displayMetrics.heightPixels * 0.22f else resources.displayMetrics.heightPixels * 0.22f
+        var left = duration
+        while (left > 0 && !stopRequested) {
+            val part = minOf(left, 4500)
+            requireGesture(GameAccessibilityService.swipe(x, y, x, y + dy, part))
+            Thread.sleep(part); left -= part
+        }
     }
-    private fun requireGesture(ok: Boolean) { if (!ok) throw IllegalStateException("ส่ง gesture ไม่สำเร็จ") }
+    private fun requireGesture(ok: Boolean) { if (!ok) throw IllegalStateException("ส่ง gesture ไม่สำเร็จ — ตรวจ Accessibility") }
 }
